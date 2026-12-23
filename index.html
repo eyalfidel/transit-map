@@ -753,8 +753,8 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
     const home = workplaces[0];
     const maxMinutes = Number(document.getElementById('commute-time-range').value);
     const route = home.lat != null ? routeFromPoint(home, radius, commuteMode() === 'fewest') : null;
-    // dim stations that take longer than the chosen time from home
-    const relevantNodeIds = route ? new Set(Object.keys(route.dist).filter(id => route.dist[id] <= maxMinutes)) : null;
+    // dim stations that take longer than the chosen time from home; with no station in reach of home, that is all of them
+    const relevantNodeIds = home.lat == null ? null : new Set(route ? Object.keys(route.dist).filter(id => route.dist[id] <= maxMinutes) : []);
     Object.entries(stationMarkers).forEach(([nodeId, sm]) => {
       const relevant = !relevantNodeIds || relevantNodeIds.has(nodeId);
       sm.marker.setStyle({ opacity: relevant?1:.2, fillOpacity: relevant?sm.baseOpacity:.1 });
@@ -768,7 +768,9 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
     else if (home.lat == null) res.textContent = '';
     else {
       const m = Math.min(...pts.map(p => haversineM(home.lat, home.lng, p.lat, p.lng)));
-      res.textContent = `מהבית לתחנה הקרובה: ${m < 1000 ? Math.round(m/10)*10 + " מ'" : (m/1000).toFixed(1) + ' ק"מ'} בקו ישר, כ-${fmtMin(m/WALK_MPM)} דק' הליכה.`;
+      const far = `מהבית לתחנה הקרובה: ${m < 1000 ? Math.round(m/10)*10 + " מ'" : (m/1000).toFixed(1) + ' ק"מ'} בקו ישר`;
+      res.textContent = route ? `${far}, כ-${fmtMin(m/WALK_MPM)} דק' הליכה.`
+        : `${far}. זה יותר מהמרחק שבחרתם, ולכן אף תחנה לא מודגשת.${m <= Number(document.getElementById('radius-range').max) ? ' אפשר להגדיל את המרחק למטה.' : ''}`;
     }
   }
 
