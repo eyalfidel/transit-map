@@ -573,13 +573,35 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
     renderWorkplacesUI();
     refreshCoverage();
   }
+  // "בן יהודה 182, תל אביב-יפו" rather than the service's full line with district, postcode and country
+  function shortAddress(r){
+    const a = r.address || {};
+    const street = [a.road || a.pedestrian || a.footway || a.path, a.house_number].filter(Boolean).join(' ');
+    const area = street ? '' : (a.neighbourhood || a.quarter || a.suburb || r.name || '');
+    const town = a.city || a.town || a.village || a.hamlet || a.municipality || '';
+    return [...new Set([street || area, town].filter(Boolean))].join(', ') || r.display_name || '';
+  }
+  async function nameFromMap(wp){
+    const lat = wp.lat, lng = wp.lng;
+    wp.status = { kind:'busy', text:'מחפש את הכתובת…' };
+    renderWorkplacesUI();
+    let name = '';
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=18&accept-language=he&lat=${lat}&lon=${lng}`);
+      name = res.ok ? shortAddress(await res.json()) : '';
+    } catch (err) { /* the pin works without a name */ }
+    if (wp.lat !== lat || wp.lng !== lng) return; // moved or cleared meanwhile
+    if (name && !wp.query) wp.query = name;
+    wp.status = name ? { kind:'ok', text:'ליד: ' + name } : { kind:'ok', text:'המקום סומן על המפה. לא נמצאה לו כתובת.' };
+    renderWorkplacesUI();
+  }
   async function geocodeAndPlace(wp, query){
     if (!query || !query.trim()) return;
     wp.query = query;
     wp.status = { kind:'busy', text:'מחפש…' };
     renderWorkplacesUI();
     try {
-      const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=il&q=' + encodeURIComponent(query);
+      const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&addressdetails=1&accept-language=he&countrycodes=il&q=' + encodeURIComponent(query);
       const res = await fetch(url);
       const data = await res.json();
       if (!data.length){
@@ -587,7 +609,7 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
         renderWorkplacesUI();
         return;
       }
-      wp.status = { kind:'ok', text:'נמצא: ' + data[0].display_name };
+      wp.status = { kind:'ok', text:'נמצא: ' + shortAddress(data[0]) };
       setWorkplaceLocation(wp, parseFloat(data[0].lat), parseFloat(data[0].lon));
     } catch (err) {
       wp.status = { kind:'err', text:'החיפוש לא זמין כרגע. אפשר לסמן את המקום על המפה.' };
@@ -616,9 +638,11 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
     if (!wp) return;
     wp.status = null; wp.query = '';
     setWorkplaceLocation(wp, e.latlng.lat, e.latlng.lng);
+    nameFromMap(wp);
   });
   function renderWorkplacesUI(){
     const list = document.getElementById('workplaces-list');
+    const f = document.activeElement, keep = f && list.contains(f) && f.tagName === 'INPUT' ? { sel:`.${f.className}[data-id="${f.dataset.id}"]`, at:f.selectionStart } : null;
     list.innerHTML = workplaces.map((wp,idx) => `
       <div class="wp-block">
         <div class="wp-row">
@@ -635,6 +659,8 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
         </div>
         ${wp.status ? `<div class="wp-status ${wp.status.kind==='err'?'err':(wp.status.kind==='ok'?'ok':'')}">${esc(wp.status.text)}</div>` : ''}
       </div>`).join('');
+    const again = keep && list.querySelector(keep.sel);
+    if (again){ again.focus({ preventScroll:true }); again.setSelectionRange(keep.at, keep.at); }
     document.getElementById('add-place').hidden = workplaces.length >= MAX_PLACES;
     document.getElementById('places-count').textContent = `${workplaces.length} מתוך ${MAX_PLACES} מקומות`;
     list.querySelectorAll('.wp-name[data-id]').forEach(inp => inp.addEventListener('input', e => {
