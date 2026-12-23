@@ -66,6 +66,10 @@
   .wp-row .wp-addr:focus{ outline:none; border-color:var(--brand); }
   .wp-row.wp-actions{ gap:.5rem; }
   .wp-row.wp-actions button{ flex:1 1 0; min-width:0; white-space:normal; }
+  .add-place{ display:flex; flex-wrap:wrap; gap:.35rem; margin-top:.3rem; }
+  .add-place[hidden]{ display:none; }
+  .add-place button{ font:inherit; font-size:.8rem; font-weight:600; color:var(--brand-dark); background:var(--card); border:1.5px dashed #D9B39E; border-radius:999px; padding:.45rem .7rem; cursor:pointer; }
+  .add-place button:hover{ background:var(--brand-soft); }
   .trip{ border-top:1px dashed #D9B39E; padding:.6rem 0; font-size:.82rem; line-height:1.6; }
   .trip b{ font-size:.92rem; }
   .trip .t{ color:var(--brand-dark); font-weight:700; }
@@ -107,8 +111,10 @@
 
     <div class="commute-card">
       <h2>המקומות שלי</h2>
-      <p class="sub">סמנו איפה גרים ולאן נוסעים, וראו כמה זמן לוקח להגיע בתחבורת המונים. אפשר למלא רק חלק מהמקומות.</p>
+      <p class="sub">סמנו איפה גרים ולאן נוסעים, וראו כמה זמן לוקח להגיע בתחבורת המונים. עבודה, בית ספר של הילדים, קניות או סבתא: עד 10 מקומות, ואפשר לשנות להם את השם.</p>
       <div id="workplaces-list"></div>
+      <div id="add-place" class="add-place" role="group" aria-label="הוספת מקום"></div>
+      <p class="sub" id="places-count" style="margin:.3rem 0 .6rem"></p>
       <div id="trip-results" aria-live="polite"></div>
 
       <div class="mode-group">
@@ -531,9 +537,24 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
   }
 
   /* ---------- Workplace pins & UI ---------- */
-  const PLACES = [['home','מקום מגורים','#A6432B'],['study','מקום לימודים','#2980B9'],['work1','מקום עבודה 1','#E67E22'],['work2','מקום עבודה 2','#16A085']];
+  const MAX_PLACES = 10; // home included
+  const KINDS = ['עבודה','לימודים','חינוך ילדים','קניות','משפחה','חברים','ספורט ובילוי','אחר'];
+  const PLACE_COLORS = ['#A6432B','#2980B9','#E67E22','#16A085','#8E44AD','#C2185B','#5D6D7E','#7A8B00','#1A237E','#6D4C41'];
   const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const workplaces = PLACES.map(([id,label,color]) => ({ id, label, color, lat:null, lng:null, marker:null, status:null, query:'' }));
+  let lastRoute = null;
+  let workplaces = [];
+  let nextWpId = 1;
+  function addPlace(label){
+    if (workplaces.length >= MAX_PLACES) return null;
+    let name = label;
+    for (let n = 2; workplaces.some(w => w.label === name); n++) name = label + ' ' + n;
+    const color = PLACE_COLORS.find(c => !workplaces.some(w => w.color === c));
+    const wp = { id:'p' + nextWpId++, label:name, color, lat:null, lng:null, marker:null, status:null, query:'' };
+    workplaces.push(wp);
+    return wp;
+  }
+  addPlace('מקום מגורים');
+  addPlace('עבודה');
   let placingWpId = null;
   const workplaceLayer = L.layerGroup().addTo(map);
 
@@ -548,7 +569,7 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
     wp.lat = lat; wp.lng = lng;
     const idx = workplaces.indexOf(wp);
     if (wp.marker) workplaceLayer.removeLayer(wp.marker);
-    wp.marker = L.marker([lat, lng], { icon: wpIcon(idx) }).bindPopup(`<b>${wp.label}</b>`).addTo(workplaceLayer);
+    wp.marker = L.marker([lat, lng], { icon: wpIcon(idx) }).bindPopup(`<b>${esc(wp.label)}</b>`).addTo(workplaceLayer);
     renderWorkplacesUI();
     refreshCoverage();
   }
@@ -576,7 +597,8 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
   function clearPlace(id){
     const wp = workplaces.find(w=>w.id===id);
     if (wp.marker) workplaceLayer.removeLayer(wp.marker);
-    Object.assign(wp, { lat:null, lng:null, marker:null, status:null, query:'' });
+    if (wp === workplaces[0]) Object.assign(wp, { lat:null, lng:null, marker:null, status:null, query:'' });
+    else workplaces = workplaces.filter(w => w !== wp);
     if (placingWpId === id){ placingWpId = null; map.getContainer().style.cursor=''; }
     renderWorkplacesUI();
     refreshCoverage();
@@ -601,11 +623,11 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
       <div class="wp-block">
         <div class="wp-row">
           <span class="dot" style="background:${wpColor(idx)}"></span>
-          <span class="wp-name">${wp.label}</span>
-          ${wp.lat!=null ? `<button class="wp-remove" data-id="${wp.id}" aria-label="ניקוי ${wp.label}">✕</button>` : ''}
+          ${idx ? `<input class="wp-name" data-id="${wp.id}" maxlength="40" aria-label="שם המקום" value="${esc(wp.label)}">` : `<span class="wp-name">${wp.label}</span>`}
+          ${idx || wp.lat!=null ? `<button class="wp-remove" data-id="${wp.id}" aria-label="${idx ? 'הסרת' : 'ניקוי'} ${esc(wp.label)}">✕</button>` : ''}
         </div>
         <div class="wp-row">
-          <input class="wp-addr" data-id="${wp.id}" aria-label="כתובת: ${wp.label}" value="${esc(wp.query)}" placeholder="כתובת, למשל: בן יהודה 182, תל אביב">
+          <input class="wp-addr" data-id="${wp.id}" aria-label="כתובת: ${esc(wp.label)}" value="${esc(wp.query)}" placeholder="כתובת, למשל: בן יהודה 182, תל אביב">
         </div>
         <div class="wp-row wp-actions">
           <button class="wp-search" data-id="${wp.id}">🔍 חיפוש</button>
@@ -613,6 +635,12 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
         </div>
         ${wp.status ? `<div class="wp-status ${wp.status.kind==='err'?'err':(wp.status.kind==='ok'?'ok':'')}">${esc(wp.status.text)}</div>` : ''}
       </div>`).join('');
+    document.getElementById('add-place').hidden = workplaces.length >= MAX_PLACES;
+    document.getElementById('places-count').textContent = `${workplaces.length} מתוך ${MAX_PLACES} מקומות`;
+    list.querySelectorAll('.wp-name[data-id]').forEach(inp => inp.addEventListener('input', e => {
+      workplaces.find(w=>w.id===e.target.dataset.id).label = e.target.value.trim() || 'מקום';
+      refreshTrips();
+    }));
     list.querySelectorAll('.wp-place').forEach(btn => btn.addEventListener('click', e => startPlacing(e.target.dataset.id)));
     list.querySelectorAll('.wp-remove').forEach(btn => btn.addEventListener('click', e => clearPlace(e.target.dataset.id)));
     list.querySelectorAll('.wp-search').forEach(btn => btn.addEventListener('click', e => {
@@ -621,6 +649,7 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
       const inp = list.querySelector(`.wp-addr[data-id="${id}"]`);
       if (wp && inp) geocodeAndPlace(wp, inp.value);
     }));
+    list.querySelectorAll('.wp-addr').forEach(inp => inp.addEventListener('input', e => { workplaces.find(w=>w.id===e.target.dataset.id).query = e.target.value; }));
     list.querySelectorAll('.wp-addr').forEach(inp => inp.addEventListener('keydown', e => {
       if (e.key !== 'Enter') return;
       const id = e.target.dataset.id;
@@ -645,12 +674,19 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
     document.getElementById('bike-range-val').textContent = e.target.value;
     refreshCoverage();
   });
+  document.getElementById('add-place').innerHTML = KINDS.map(k => `<button type="button" data-kind="${k}">+ ${k}</button>`).join('');
+  document.getElementById('add-place').addEventListener('click', e => {
+    const kind = e.target.dataset.kind, wp = kind && addPlace(kind === 'אחר' ? 'מקום אחר' : kind);
+    if (!wp) return;
+    renderWorkplacesUI();
+    document.querySelector(`.wp-addr[data-id="${wp.id}"]`).focus();
+  });
   renderWorkplacesUI();
 
   function fmtMin(m){ return Math.max(1, Math.round(m)); }
   function commuteHtml(wp, route, best){
     if (best.direct){
-      return `<div class="trip"><b>${wp.label}</b> · <span class="t">כ-${fmtMin(best.total)} דק'</span><br>${best.walk ? '🚶 הליכה כל הדרך' : '🚲 רכיבה כל הדרך'}</div>`;
+      return `<div class="trip"><b>${esc(wp.label)}</b> · <span class="t">כ-${fmtMin(best.total)} דק'</span><br>${best.walk ? '🚶 הליכה כל הדרך' : '🚲 רכיבה כל הדרך'}</div>`;
     }
     const legs = reconstructLegs(route, best.nodeId);
     const graph = getGraph();
@@ -664,7 +700,7 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
       else rows.push(`🔄 החלפה ב${leg.from.heb} · ${fmtMin(leg.min)} דק'`);
     });
     rows.push(`${finalIcon} מ${graph.nodes[best.nodeId].heb} ליעד · ${fmtMin(best.total - route.dist[best.nodeId])} דק'`);
-    return `<div class="trip"><b>${wp.label}</b> · <span class="t">כ-${fmtMin(best.total)} דק'</span>${best.transfers?` · ${best.transfers === 1 ? 'החלפה אחת' : best.transfers + ' החלפות'}`:' · בלי החלפות'}<br>${rows.join('<br>')}</div>`;
+    return `<div class="trip"><b>${esc(wp.label)}</b> · <span class="t">כ-${fmtMin(best.total)} דק'</span>${best.transfers?` · ${best.transfers === 1 ? 'החלפה אחת' : best.transfers + ' החלפות'}`:' · בלי החלפות'}<br>${rows.join('<br>')}</div>`;
   }
 
   /* ---------- Coverage circles and trip results ---------- */
@@ -688,7 +724,7 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
       L.circle([p.lat, p.lng], { radius: radius, color:'#1C5FA8', weight:1, opacity:.3, fillColor:'#1C5FA8', fillOpacity:.05 }).addTo(bufferLayer);
     });
 
-    const home = workplaces[0], dests = workplaces.slice(1).filter(w => w.lat != null);
+    const home = workplaces[0];
     const maxMinutes = Number(document.getElementById('commute-time-range').value);
     const route = home.lat != null ? routeFromPoint(home, radius, commuteMode() === 'fewest') : null;
     // dim stations that take longer than the chosen time from home
@@ -698,18 +734,8 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
       sm.marker.setStyle({ opacity: relevant?1:.2, fillOpacity: relevant?sm.baseOpacity:.1 });
     });
 
-    const out = document.getElementById('trip-results');
-    if (home.lat == null) out.innerHTML = dests.length ? '<div class="trip">סמנו גם את מקום המגורים כדי לראות זמני נסיעה.</div>' : '';
-    else if (!dests.length) out.innerHTML = '<div class="trip">סמנו מקום לימודים או עבודה כדי לראות זמני נסיעה.</div>';
-    else out.innerHTML = dests.map(wp => {
-      let best = route ? bestNodeForPoint(route, wp, radius) : null;
-      const d = haversineM(home.lat, home.lng, wp.lat, wp.lng), walk = d / WALK_MPM, cyc = directBikeMinutes(home, wp);
-      if (walk <= 30 && (!best || walk < best.total)) best = { total: walk, transfers: 0, direct: true, walk: true };
-      if (cyc != null && d <= bikeState().rangeM && (!best || cyc < best.total)) best = { total: cyc, transfers: 0, direct: true };
-      const html = best ? commuteHtml(wp, route, best) : `<div class="trip"><b>${wp.label}</b><br>${route ? 'אין תחנה במרחק הליכה מהיעד, או שאין קו שמחבר.' : 'אין תחנה במרחק הליכה מהבית.'} אפשר להגדיל את המרחק למטה.</div>`;
-      wp.marker.setPopupContent(html);
-      return html;
-    }).join('');
+    lastRoute = route;
+    refreshTrips();
 
     const res = document.getElementById('home-result');
     if (!pts.length) res.textContent = 'כל הקווים כבויים. הפעילו קו כדי לראות תחנות.';
@@ -718,6 +744,23 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
       const m = Math.min(...pts.map(p => haversineM(home.lat, home.lng, p.lat, p.lng)));
       res.textContent = `מהבית לתחנה הקרובה: ${m < 1000 ? Math.round(m/10)*10 + " מ'" : (m/1000).toFixed(1) + ' ק"מ'} בקו ישר, כ-${fmtMin(m/WALK_MPM)} דק' הליכה.`;
     }
+  }
+
+    function refreshTrips(){
+    const route = lastRoute, radius = Number(document.getElementById('radius-range').value);
+    const home = workplaces[0], dests = workplaces.slice(1).filter(w => w.lat != null);
+    const out = document.getElementById('trip-results');
+    if (home.lat == null) out.innerHTML = dests.length ? '<div class="trip">סמנו גם את מקום המגורים כדי לראות זמני נסיעה.</div>' : '';
+    else if (!dests.length) out.innerHTML = '<div class="trip">סמנו לפחות יעד אחד כדי לראות זמני נסיעה.</div>';
+    else out.innerHTML = dests.map(wp => {
+      let best = route ? bestNodeForPoint(route, wp, radius) : null;
+      const d = haversineM(home.lat, home.lng, wp.lat, wp.lng), walk = d / WALK_MPM, cyc = directBikeMinutes(home, wp);
+      if (walk <= 30 && (!best || walk < best.total)) best = { total: walk, transfers: 0, direct: true, walk: true };
+      if (cyc != null && d <= bikeState().rangeM && (!best || cyc < best.total)) best = { total: cyc, transfers: 0, direct: true };
+      const html = best ? commuteHtml(wp, route, best) : `<div class="trip"><b>${esc(wp.label)}</b><br>${route ? 'אין תחנה במרחק הליכה מהיעד, או שאין קו שמחבר.' : 'אין תחנה במרחק הליכה מהבית.'} אפשר להגדיל את המרחק למטה.</div>`;
+      wp.marker.setPopupContent(html);
+      return html;
+    }).join('');
   }
 
   document.getElementById('radius-range').addEventListener('input', (e) => {
