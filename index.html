@@ -201,7 +201,7 @@
         <input type="range" id="radius-range" min="50" max="1000" step="50" value="500">
         <div class="steps"><span>50 מ'</span><span>1000 מ'</span></div>
       </div>
-      <p class="sub" style="margin:.6rem 0 0">העיגולים על המפה מראים את השטח שנמצא במרחק הזה מתחנה.</p>
+      <p class="sub" style="margin:.6rem 0 0">העיגולים על המפה מראים את השטח שנמצא במרחק הזה מתחנה. אחרי שמסמנים מקום מגורים, רק לתחנות המודגשות יש עיגול.</p>
       <div class="result-line" id="home-result"></div>
     </div>
 
@@ -738,7 +738,7 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
     let pts = [];
     KEYS.forEach(key => {
       const input = document.querySelector(`input[data-layer="${key}"]`);
-      if (input && input.checked) pts = pts.concat((TRANSIT.stations[key]||[]).filter(s => !document.getElementById('now-only').checked || isOpen({ key, ...s })).map(s => ({lat:s.lat,lng:s.lng})));
+      if (input && input.checked) pts = pts.concat((TRANSIT.stations[key]||[]).map((s, idx) => ({ id:key+'#'+idx, key, ...s })).filter(s => !document.getElementById('now-only').checked || isOpen(s)));
     });
     return pts;
   }
@@ -747,19 +747,21 @@ const MANUAL_TRANSFERS = [["חיפה בת גלים","train","קריית אליע
     const radius = Number(document.getElementById('radius-range').value);
     const pts = activeStationPoints();
 
-    bufferLayer.clearLayers();
-    pts.forEach(p => {
-      L.circle([p.lat, p.lng], { radius: radius, color:'#1C5FA8', weight:1, opacity:.3, fillColor:'#1C5FA8', fillOpacity:.05 }).addTo(bufferLayer);
-    });
-
     const home = workplaces[0];
     const maxMinutes = Number(document.getElementById('commute-time-range').value);
     const route = home.lat != null ? routeFromPoint(home, radius, commuteMode() === 'fewest') : null;
     // dim stations that take longer than the chosen time from home; with no station in reach of home, that is all of them
     const relevantNodeIds = home.lat == null ? null : new Set(route ? Object.keys(route.dist).filter(id => route.dist[id] <= maxMinutes) : []);
+    const isRelevant = id => !relevantNodeIds || relevantNodeIds.has(id);
     Object.entries(stationMarkers).forEach(([nodeId, sm]) => {
-      const relevant = !relevantNodeIds || relevantNodeIds.has(nodeId);
+      const relevant = isRelevant(nodeId);
       sm.marker.setStyle({ opacity: relevant?1:.2, fillOpacity: relevant?sm.baseOpacity:.1 });
+    });
+
+    // a dimmed station gets no walking circle
+    bufferLayer.clearLayers();
+    pts.filter(p => isRelevant(p.id)).forEach(p => {
+      L.circle([p.lat, p.lng], { radius: radius, color:'#1C5FA8', weight:1, opacity:.3, fillColor:'#1C5FA8', fillOpacity:.05 }).addTo(bufferLayer);
     });
 
     lastRoute = route;
